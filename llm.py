@@ -1,6 +1,9 @@
+import json
 import os
 
 from openai import OpenAI
+
+from tools import TOOL_SCHEMAS, TOOLS
 
 client = OpenAI(base_url=os.environ["BASE_URL"], api_key=os.environ["API_KEY"])
 MODEL = "deepseek/deepseek-v4-flash"
@@ -28,6 +31,7 @@ response = client.chat.completions.create(
             "content": user_input,
         },
     ],
+    tools=TOOL_SCHEMAS,
 )
 
 message = response.choices[0].message
@@ -47,3 +51,10 @@ usage = {
 print("\nAgent: ", output, "\n")
 
 breakpoint()
+
+if message.tool_calls:
+    tool_call = message.tool_calls[0]
+    args = json.loads(tool_call.function.arguments)
+    result = TOOLS[tool_call.function.name](**args)
+    print("Tool: ", tool_call.function.name, args)
+    print(result, "\n")
