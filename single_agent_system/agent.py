@@ -8,6 +8,15 @@ from single_agent_system.tools import TOOLS
 USAGE_KEYS = ("prompt_tokens", "completion_tokens", "reasoning_tokens", "cached_tokens")
 
 
+def run_tool(name, args):
+    try:
+        return TOOLS[name](**args)
+    except KeyError:
+        return f"Error: unknown tool {name!r}"
+    except Exception as e:  # noqa: BLE001
+        return f"Error: {type(e).__name__}: {e}"
+
+
 def run_request(messages):
     ui.start_request()
     totals = dict.fromkeys(USAGE_KEYS)
@@ -33,7 +42,7 @@ def run_request(messages):
         for tool_call in message.tool_calls:
             args = json.loads(tool_call.function.arguments)
             ui.tool_call(tool_call.function.name, args)
-            result = TOOLS[tool_call.function.name](**args)
+            result = run_tool(tool_call.function.name, args)
             ui.tool_result(result)
             messages.append(
                 {"role": "tool", "tool_call_id": tool_call.id, "content": result}
