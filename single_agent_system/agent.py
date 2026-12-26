@@ -1,41 +1,65 @@
 import json
+import time
 
+from single_agent_system import ui
 from single_agent_system.llm import SYSTEM_PROMPT, call_llm
 from single_agent_system.tools import TOOLS
 
-user_input = input("Enter your prompt> ")
-messages = [
-    {"role": "system", "content": SYSTEM_PROMPT},
-    {"role": "user", "content": user_input},
-]
+USAGE_KEYS = ("prompt_tokens", "completion_tokens", "reasoning_tokens", "cached_tokens")
 
-while True:
-    message, usage = call_llm(messages)
 
-    print("model dump", message.model_dump(exclude_none=True))
+def run_request(messages):
+    ui.start_request()
+    totals = dict.fromkeys(USAGE_KEYS)
+    start = time.perf_counter()
+    calls = 0
 
-    messages.append(message.model_dump(exclude_none=True))
+    while True:
+        with ui.thinking():
+            message, usage = call_llm(messages)
+        calls += 1
+        for k in USAGE_KEYS:
+            if usage.get(k) is not None:
+                totals[k] = (totals[k] or 0) + usage[k]
+        ui.call_usage(calls, usage)
 
-    if message.content:
-        print("\n Agent content: ", message.content, "\n")
+        messages.append(message.model_dump(exclude_none=True))
+        if message.content:
+            ui.assistant(message.content)
 
-    tool_calls = message.tool_calls
-    if not tool_calls:
-        break
+        if not message.tool_calls:
+            break
 
-    for tool_call in tool_calls:
-        args = json.loads(tool_call.function.arguments)
-        result = TOOLS[tool_call.function.name](**args)
+        for tool_call in message.tool_calls:
+            args = json.loads(tool_call.function.arguments)
+            ui.tool_call(tool_call.function.name, args)
+            result = TOOLS[tool_call.function.name](**args)
+            ui.tool_result(result)
+            messages.append(
+                {"role": "tool", "tool_call_id": tool_call.id, "content": result}
+            )
 
-        print("Tool: ", tool_call.function.name, args)
-        print(result, "\n")
+    ui.request_usage(totals, calls, time.perf_counter() - start)
 
-        messages.append(
-            {
-                "role": "tool",
-                "tool_call_id": tool_call.id,
-                "content": result,
-            }
-        )
 
-    print("Usage: ", usage)
+def main():
+    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+    while True:
+        try:
+            user_input = ui.prompt().strip()
+        except (EOFError, KeyboardInterrupt):
+            ui.console.print()
+            return
+        if not user_input:
+            continue
+        if user_input == "/exit":
+            return
+        if user_input == "/expand":
+            ui.expand()
+            continue
+        messages.append({"role": "user", "content": user_input})
+        run_request(messages)
+
+
+if __name__ == "__main__":
+    main()
